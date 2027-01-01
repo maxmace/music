@@ -1,0 +1,1088 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Three.js Planetarium Interior</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #000; font-family: sans-serif; }
+    #hud {
+      position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+      display: flex; align-items: center; gap: 10px; z-index: 10;
+      background: rgba(15, 23, 42, 0.85); border: 1px solid #334155;
+      padding: 8px 14px; border-radius: 10px; backdrop-filter: blur(6px);
+      white-space: nowrap;
+    }
+    .hud-info {
+      color: #94a3b8; font-size: 13px; padding-right: 8px;
+      border-right: 1px solid #334155; pointer-events: none;
+    }
+    .hud-btn {
+      background: rgba(30, 41, 59, 0.8); color: #e2e8f0;
+      border: 1px solid #475569; padding: 7px 13px; border-radius: 7px;
+      font-size: 13px; cursor: pointer; transition: all 0.2s;
+    }
+    .hud-btn:hover { border-color: #60a5fa; color: #fff; }
+    .hud-btn.active {
+      background: rgba(30, 58, 138, 0.9); border-color: #38bdf8;
+      color: #fff; box-shadow: 0 0 12px rgba(56, 189, 248, 0.35);
+    }
+        #css3d-container {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      pointer-events: none; z-index: 5;
+    }
+    .dome-screen-frame {
+      width: 1120px; height: 660px;
+      background: rgba(6, 11, 25, 0.92);
+      border: 3px solid #38bdf8;
+      border-radius: 18px;
+      box-shadow: 0 0 40px rgba(56, 189, 248, 0.45), inset 0 0 24px rgba(15, 42, 110, 0.8);
+      display: flex; flex-direction: column; overflow: hidden;
+      pointer-events: auto; /* Allows clicking & scrolling inside the webpage/video */
+    }
+    .dome-screen-header {
+      height: 36px; background: rgba(15, 23, 42, 0.95);
+      border-bottom: 1px solid #1e3a8a; padding: 0 16px;
+      display: flex; align-items: center; justify-content: space-between;
+      color: #7dd3fc; font-family: 'Montalban', sans-serif;
+      font-size: 13px; letter-spacing: 1.5px;
+    }
+    .dome-screen-frame iframe {
+      width: 100%; flex: 1; border: none; background: #000;
+    }
+    .hud-divider {
+      width: 1px; height: 20px; background: #334155; margin: 0 2px;
+    }
+    .hud-label {
+      color: #7dd3fc; font-size: 12px; font-weight: 600; letter-spacing: 0.5px;
+    }
+        .hud-volume-wrap {
+      display: flex; align-items: center; gap: 6px;
+    }
+    #ambientVolSlider {
+      -webkit-appearance: none; appearance: none;
+      width: 72px; height: 5px;
+      background: #1e293b; border: 1px solid #334155; border-radius: 999px;
+      outline: none; cursor: pointer;
+    }
+    #ambientVolSlider::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 13px; height: 13px; border-radius: 50%;
+      background: #38bdf8; border: 1px solid #e0f2fe;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+      cursor: pointer;
+    }
+    #ambientVolSlider::-moz-range-thumb {
+      width: 13px; height: 13px; border-radius: 50%;
+      background: #38bdf8; border: 1px solid #e0f2fe;
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.8);
+      cursor: pointer;
+    }
+
+  </style>
+  <link href="https://fonts.cdnfonts.com/css/montalban" rel="stylesheet">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
+      }
+    }
+  </script>
+
+
+</head>
+<body>
+  <div id="hud">
+    <span class="hud-info">Drag to look • Scroll to zoom</span>
+    <button id="toggleLinesBtn" class="hud-btn active">Lines: ON</button>
+    <button id="toggleLabelsBtn" class="hud-btn active">Names: ON</button>
+    <button id="toggleMilkyWayBtn" class="hud-btn active">Milky Way: ON</button>
+    <div class="hud-divider"></div>
+    <span class="hud-label">Screen:</span>
+    <button id="screenOffBtn" class="hud-btn active">Off</button>
+    <button id="screenWebBtn" class="hud-btn">Webpage</button>
+    <button id="screenVidBtn" class="hud-btn">Video</button>
+  
+    <div class="hud-divider"></div>
+    <div class="hud-volume-wrap">
+      <button id="toggleAudioBtn" class="hud-btn">Ambient: OFF</button>
+      <input id="ambientVolSlider" type="range" min="0" max="100" value="75" title="Ambient Volume" />
+    </div>
+
+  </div>
+
+
+
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { CSS3DRenderer, CSS3DObject } from 'three/addons/renderers/CSS3DRenderer.js';
+
+
+    // Shared Architectural Constants
+    const DOME_RADIUS = 18;
+    const WALL_HEIGHT = 2.5;
+    const STEP_HEIGHT = 0.35; // Height gained per stadium tier
+
+    // 1. Scene, Camera & Renderer
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x03050c, 0.015);
+
+    const camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 200);
+    camera.position.set(0, 3.2, 13.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    document.body.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 5.5, 0);
+    controls.enableDamping = true;
+    controls.maxDistance = 17;
+    controls.minDistance = 2;
+
+    // Camera collision / boundary constraints
+    const PLAYER_EYE_MIN_Y = 1.1;     // Minimum height above floor/seating
+    const WALL_BUFFER = 0.8;          // Keep camera clear of walls & dome surface
+    const PROJECTOR_CLEARANCE = 2.2;  // Keep camera outside central projector rig
+
+    function clampCameraPosition() {
+      // 1. Keep orbit target inside the theater so panning can't drag the camera out
+      controls.target.x = THREE.MathUtils.clamp(controls.target.x, -10, 10);
+      controls.target.z = THREE.MathUtils.clamp(controls.target.z, -10, 10);
+      controls.target.y = THREE.MathUtils.clamp(controls.target.y, 1.0, DOME_RADIUS - 2);
+
+      // 2. Stepped stadium floor clearance matching the 4 seating tiers
+      const radialDistXZ = Math.hypot(camera.position.x, camera.position.z);
+      let floorHeight = 0;
+      if (radialDistXZ > 13.0) floorHeight = STEP_HEIGHT * 3;
+      else if (radialDistXZ > 10.0) floorHeight = STEP_HEIGHT * 2;
+      else if (radialDistXZ > 7.0) floorHeight = STEP_HEIGHT * 1;
+
+      const minY = floorHeight + PLAYER_EYE_MIN_Y;
+      if (camera.position.y < minY) {
+        camera.position.y = minY;
+      }
+
+      // 3. Cylindrical lower wall boundary (y <= WALL_HEIGHT)
+      const maxWallRadius = DOME_RADIUS - WALL_BUFFER;
+      if (camera.position.y <= WALL_HEIGHT) {
+        if (radialDistXZ > maxWallRadius) {
+          const scale = maxWallRadius / radialDistXZ;
+          camera.position.x *= scale;
+          camera.position.z *= scale;
+        }
+      } else {
+        // 4. Hemispherical dome ceiling boundary (centered at y = WALL_HEIGHT)
+        const dy = camera.position.y - WALL_HEIGHT;
+        const distFromDomeCenter = Math.hypot(radialDistXZ, dy);
+        if (distFromDomeCenter > maxWallRadius) {
+          const scale = maxWallRadius / distFromDomeCenter;
+          camera.position.x *= scale;
+          camera.position.y = WALL_HEIGHT + dy * scale;
+          camera.position.z *= scale;
+        }
+      }
+
+      // 5. Central star projector exclusion cylinder
+      const newRadialXZ = Math.hypot(camera.position.x, camera.position.z);
+      if (camera.position.y < 4.5 && newRadialXZ < PROJECTOR_CLEARANCE) {
+        const pushOut = PROJECTOR_CLEARANCE / (newRadialXZ || 0.001);
+        camera.position.x *= pushOut;
+        camera.position.z *= pushOut;
+      }
+    }
+    // 2. Architectural Shell (Floor, Walls & Projection Dome)
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(DOME_RADIUS, 64),
+      new THREE.MeshStandardMaterial({ color: 0x0b0f19, roughness: 0.9 })
+    );
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+
+    const wall = new THREE.Mesh(
+      new THREE.CylinderGeometry(DOME_RADIUS, DOME_RADIUS, WALL_HEIGHT, 64, 1, true),
+      new THREE.MeshStandardMaterial({ color: 0x111827, side: THREE.BackSide, roughness: 0.8 })
+    );
+    wall.position.y = WALL_HEIGHT / 2;
+    scene.add(wall);
+
+    const coveRing = new THREE.Mesh(
+      new THREE.TorusGeometry(DOME_RADIUS - 0.15, 0.08, 16, 100),
+      new THREE.MeshBasicMaterial({ color: 0x3b82f6 })
+    );
+    coveRing.rotation.x = Math.PI / 2;
+    coveRing.position.y = WALL_HEIGHT;
+    scene.add(coveRing);
+
+    const domeGeo = new THREE.SphereGeometry(DOME_RADIUS, 64, 32, 0, Math.PI * 2, 0, Math.PI / 2);
+    const domeMat = new THREE.MeshStandardMaterial({
+      color: 0x060b19,
+      emissive: 0x071330,
+      emissiveIntensity: 0.6,
+      roughness: 0.85,
+      side: THREE.BackSide
+    });
+    const dome = new THREE.Mesh(domeGeo, domeMat);
+    dome.position.y = WALL_HEIGHT;
+    scene.add(dome);
+
+
+// 3333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333    
+    // 3. Projected Sky Group (Background Stars, Procedural Milky Way & Constellations)
+    const skyGroup = new THREE.Group();
+    skyGroup.position.y = WALL_HEIGHT; // Centered at the dome's equator
+    scene.add(skyGroup);
+
+    // Helper: Convert dome spherical coordinates (azimuth deg, elevation deg, radius) to Vector3
+    function domeCoords(azDeg, elDeg, radius) {
+      const az = THREE.MathUtils.degToRad(azDeg);
+      const el = THREE.MathUtils.degToRad(elDeg);
+      return new THREE.Vector3(
+        radius * Math.cos(el) * Math.cos(az),
+        radius * Math.sin(el),
+        radius * Math.cos(el) * Math.sin(az)
+      );
+    }
+
+    // 3A. Procedural Milky Way Canvas Texture
+    function createMilkyWayTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 2048;
+      canvas.height = 1024;
+      const ctx = canvas.getContext('2d');
+
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Soft galactic glow band along the canvas equator
+      const bandGrad = ctx.createLinearGradient(0, canvas.height * 0.28, 0, canvas.height * 0.72);
+      bandGrad.addColorStop(0.0, 'rgba(15, 23, 42, 0)');
+      bandGrad.addColorStop(0.3, 'rgba(56, 108, 176, 0.16)');
+      bandGrad.addColorStop(0.5, 'rgba(186, 214, 255, 0.30)');
+      bandGrad.addColorStop(0.7, 'rgba(88, 102, 168, 0.16)');
+      bandGrad.addColorStop(1.0, 'rgba(15, 23, 42, 0)');
+      ctx.fillStyle = bandGrad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Layered nebulous star clouds & warm galactic core patches
+      const cloudColors = [
+        'rgba(147, 197, 253, 0.05)',
+        'rgba(196, 181, 253, 0.04)',
+        'rgba(253, 230, 138, 0.045)'
+      ];
+      for (let i = 0; i < 420; i++) {
+        const x = Math.random() * canvas.width;
+        // Gaussian-like spread around the middle (y = 512)
+        const spread = (Math.random() + Math.random() + Math.random() - 1.5) * 150;
+        const y = canvas.height * 0.5 + spread;
+        const r = 35 + Math.random() * 110;
+
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, cloudColors[i % cloudColors.length]);
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Dark dust rift lanes down the center of the Milky Way
+      ctx.globalCompositeOperation = 'source-over';
+      for (let i = 0; i < 140; i++) {
+        const x = Math.random() * canvas.width;
+        const y = canvas.height * 0.5 + (Math.random() - 0.5) * 75;
+        const r = 20 + Math.random() * 55;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, 'rgba(2, 4, 12, 0.26)');
+        g.addColorStop(1, 'rgba(2, 4, 12, 0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Thousands of fine micro-stars concentrated in the galactic plane
+      for (let i = 0; i < 6500; i++) {
+        const x = Math.random() * canvas.width;
+        const spread = (Math.random() + Math.random() - 1.0) * 190;
+        const y = canvas.height * 0.5 + spread;
+        const size = Math.random() * 1.4;
+        const alpha = 0.25 + Math.random() * 0.7;
+        ctx.fillStyle = `rgba(226, 238, 255, ${alpha})`;
+        ctx.fillRect(x, y, size, size);
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    const milkyWayMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(DOME_RADIUS - 0.35, 64, 32),
+      new THREE.MeshBasicMaterial({
+        map: createMilkyWayTexture(),
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.BackSide
+      })
+    );
+    // Tilt the galactic plane ~55° across the dome sky
+    milkyWayMesh.rotation.set(THREE.MathUtils.degToRad(55), 0, THREE.MathUtils.degToRad(22));
+    skyGroup.add(milkyWayMesh);
+
+    // 3B. Background Starfield
+    const starCount = 3500;
+    const starPositions = new Float32Array(starCount * 3);
+    const starColors = new Float32Array(starCount * 3);
+    const palette = [new THREE.Color(0xffffff), new THREE.Color(0xbfdbfe), new THREE.Color(0xfef08a)];
+
+    for (let i = 0; i < starCount; i++) {
+      const u = Math.random();
+      const v = Math.random();
+      const theta = 2 * Math.PI * u;
+      const phi = Math.acos(1 - v);
+      const r = DOME_RADIUS - 0.25;
+
+      starPositions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      starPositions[i * 3 + 1] = r * Math.cos(phi);
+      starPositions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+
+      const c = palette[Math.floor(Math.random() * palette.length)];
+      starColors[i * 3] = c.r;
+      starColors[i * 3 + 1] = c.g;
+      starColors[i * 3 + 2] = c.b;
+    }
+
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+    starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3));
+
+    const starField = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ size: 0.13, vertexColors: true, transparent: true, opacity: 0.9 })
+    );
+    skyGroup.add(starField);
+
+    // 3C. Constellations (Stars + Toggleable Connection Lines)
+    const constellations = [
+      {
+        name: 'Orion',
+        stars: [
+          { az: 263, el: 48 }, { az: 276, el: 46 }, { az: 268, el: 36 }, { az: 270, el: 35 }, { az: 272, el: 34 },
+          { az: 264, el: 23 }, { az: 277, el: 24 }, { az: 269, el: 56 }, { az: 254, el: 46 }, { az: 253, el: 52 }
+        ],
+        lines: [
+          { a: 0, b: 1 }, { a: 0, b: 2 }, { a: 1, b: 4 }, { a: 2, b: 3 }, { a: 3, b: 4 }, { a: 2, b: 5 },
+          { a: 4, b: 6 }, { a: 5, b: 6 }, { a: 0, b: 7 }, { a: 1, b: 7 }, { a: 0, b: 8 }, { a: 8, b: 9 }
+        ]
+      },
+      {
+        name: 'Ursa Major',
+        stars: [
+          { az: 112, el: 56 }, { az: 122, el: 54 }, { az: 133, el: 50 }, { az: 142, el: 44 },
+          { az: 145, el: 35 }, { az: 158, el: 34 }, { az: 159, el: 45 }
+        ],
+        lines: [
+          { a: 0, b: 1 }, { a: 1, b: 2 }, { a: 2, b: 3 }, { a: 3, b: 4 }, { a: 4, b: 5 }, { a: 5, b: 6 }, { a: 6, b: 3 }
+        ]
+      },
+      {
+        name: 'Cassiopeia',
+        stars: [
+          { az: 55, el: 58 }, { az: 65, el: 55 }, { az: 75, el: 60 }, { az: 85, el: 52 }, { az: 95, el: 59 }
+        ],
+        lines: [
+          { a: 0, b: 1 }, { a: 1, b: 2 }, { a: 2, b: 3 }, { a: 3, b: 4 }
+        ]
+      },
+      {
+        name: 'Cygnus',
+        stars: [
+          { az: 20, el: 68 }, { az: 22, el: 56 }, { az: 24, el: 42 },
+          { az: 8, el: 54 }, { az: 36, el: 54 }
+        ],
+        lines: [
+          { a: 0, b: 1 }, { a: 1, b: 2 }, { a: 3, b: 1 }, { a: 1, b: 4 }
+        ]
+      },
+      {
+        name: 'Scorpius',
+        stars: [
+          { az: 322, el: 38 }, { az: 328, el: 35 }, { az: 333, el: 30 }, { az: 325, el: 25 },
+          { az: 322, el: 18 }, { az: 316, el: 12 }, { az: 308, el: 12 }, { az: 305, el: 17 }
+        ],
+        lines: [
+          { a: 0, b: 3 }, { a: 1, b: 3 }, { a: 2, b: 3 }, { a: 3, b: 4 }, { a: 4, b: 5 }, { a: 5, b: 6 }, { a: 6, b: 7 }
+        ]
+      },
+      {
+        name: 'Leo',
+        stars: [
+          { az: 192, el: 45 }, { az: 182, el: 50 }, { az: 188, el: 56 }, { az: 196, el: 54 },
+          { az: 198, el: 35 }, { az: 210, el: 34 }, { az: 212, el: 44 }, { az: 224, el: 36 }
+        ],
+        lines: [
+          { a: 0, b: 1 }, { a: 1, b: 2 }, { a: 2, b: 3 }, { a: 0, b: 4 }, { a: 4, b: 5 },
+          { a: 5, b: 6 }, { a: 6, b: 0 }, { a: 5, b: 7 }, { a: 6, b: 7 }
+        ]
+      }
+    ];
+
+
+    // Helper: Create a crisp glowing text sprite for a constellation name
+    // Helper: Create a 3x larger, hollow glowing outline text sprite using Montalban
+    
+    // *********************************
+    // Helper: Create a curved, floating hollow-outline label patch that hugs the dome interior
+
+    // Helper: Create a curved, floating hollow-outline label patch that hugs the dome interior
+    function createLabelMesh(text, azDeg, elDeg, radius) {
+      // =========================================================================
+      // DIAL-IN LABEL STYLE CONTROLS (Adjust these values to taste!)
+      // =========================================================================
+      const OUTLINE_COLOR     = '#7dd3fc';                 // Sky blue outline (e.g. '#38bdf8', '#7dd3fc', '#bae6fd')
+      const OUTLINE_THICKNESS = 2.6;                       // Core outline stroke width in px (try 1.5 - 5.0)
+      const GLOW_COLOR        = 'rgba(15, 42, 110, 0.95)'; // Deep navy glow color (e.g. 'rgba(12, 36, 97, 0.95)')
+      const GLOW_STRENGTH     = 90;                        // Outer glow blur radius in px (0 = off, 40 = heavy)
+      const GLOW_HALO_WIDTH   = 40.0;                       // Width of the under-stroke that feeds the glow
+      // =========================================================================
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+
+      // Flip horizontal UV mapping so text reads left-to-right on the inside of the sphere
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.repeat.x = -1;
+
+      const drawHollowText = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.font = '700 84px "Montalban", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineJoin = 'round';
+
+        const label = text.toUpperCase();
+        const cx = canvas.width / 2;
+        const cy = canvas.height / 2;
+
+        // Pass 1: Deep navy outer glow halo
+        if (GLOW_STRENGTH > 0) {
+          ctx.shadowColor = GLOW_COLOR;
+          ctx.shadowBlur = GLOW_STRENGTH;
+          ctx.strokeStyle = GLOW_COLOR;
+          ctx.lineWidth = GLOW_HALO_WIDTH;
+          ctx.strokeText(label, cx, cy);
+        }
+
+        // Pass 2: Crisp sky-blue hollow outline (no fill!)
+        ctx.shadowColor = GLOW_COLOR;
+        ctx.shadowBlur = Math.round(GLOW_STRENGTH * 0.35);
+        ctx.strokeStyle = OUTLINE_COLOR;
+        ctx.lineWidth = OUTLINE_THICKNESS;
+        ctx.strokeText(label, cx, cy);
+
+        tex.needsUpdate = true;
+      };
+
+      if (document.fonts && document.fonts.load) {
+        document.fonts.load('700 84px "Montalban"').then(drawHollowText).catch(drawHollowText);
+      } else {
+        drawHollowText();
+      }
+
+      const phiLength = THREE.MathUtils.degToRad(36);
+      const thetaLength = THREE.MathUtils.degToRad(9);
+
+      const geo = new THREE.SphereGeometry(
+        radius,
+        24,
+        8,
+        Math.PI - phiLength / 2,
+        phiLength,
+        Math.PI / 2 - thetaLength / 2,
+        thetaLength
+      );
+
+      // Use NormalBlending instead of AdditiveBlending so dark navy glow stays visible over bright stars
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.BackSide,
+        depthWrite: false
+      });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.order = 'YXZ';
+      mesh.rotation.y = -THREE.MathUtils.degToRad(azDeg);
+      mesh.rotation.z = THREE.MathUtils.degToRad(elDeg);
+
+      return mesh;
+    }
+
+
+
+
+    const cStarPositions = [];
+    const cLinePositions = [];
+    const cRadius = DOME_RADIUS - 0.22;
+
+    // Group holding all constellation text labels so they toggle together
+    const constellationLabels = new THREE.Group();
+    skyGroup.add(constellationLabels);
+
+    constellations.forEach((c) => {
+      const pts = c.stars.map((s) => domeCoords(s.az, s.el, cRadius));
+      pts.forEach((p) => cStarPositions.push(p.x, p.y, p.z));
+      c.lines.forEach(({ a, b }) => {
+        cLinePositions.push(pts[a].x, pts[a].y, pts[a].z, pts[b].x, pts[b].y, pts[b].z);
+      });
+
+      // Find average azimuth & lowest elevation, then float 1.2m inward from the dome
+      const avgAz = c.stars.reduce((sum, s) => sum + s.az, 0) / c.stars.length;
+      const minEl = Math.min(...c.stars.map((s) => s.el));
+      const labelEl = Math.max(10, minEl - 4.5);
+
+      const labelMesh = createLabelMesh(c.name, avgAz, labelEl, DOME_RADIUS - 1.2);
+      constellationLabels.add(labelMesh);
+    });
+
+
+
+    // *******************************************************
+
+    // Brighter anchor stars for constellations
+    const cStarGeo = new THREE.BufferGeometry();
+    cStarGeo.setAttribute('position', new THREE.Float32BufferAttribute(cStarPositions, 3));
+    const constellationStars = new THREE.Points(
+      cStarGeo,
+      new THREE.PointsMaterial({ color: 0xe0f2fe, size: 0.24, transparent: true, opacity: 1.0 })
+    );
+    skyGroup.add(constellationStars);
+
+    // Glowing cyan connection lines
+    const cLineGeo = new THREE.BufferGeometry();
+    cLineGeo.setAttribute('position', new THREE.Float32BufferAttribute(cLinePositions, 3));
+    const constellationLines = new THREE.LineSegments(
+      cLineGeo,
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })
+    );
+    skyGroup.add(constellationLines);
+
+    // HUD Toggle Handlers
+    const toggleLinesBtn = document.getElementById('toggleLinesBtn');
+    toggleLinesBtn.addEventListener('click', () => {
+      constellationLines.visible = !constellationLines.visible;
+      toggleLinesBtn.textContent = `Lines: ${constellationLines.visible ? 'ON' : 'OFF'}`;
+      toggleLinesBtn.classList.toggle('active', constellationLines.visible);
+    });
+
+    const toggleLabelsBtn = document.getElementById('toggleLabelsBtn');
+    toggleLabelsBtn.addEventListener('click', () => {
+      constellationLabels.visible = !constellationLabels.visible;
+      toggleLabelsBtn.textContent = `Names: ${constellationLabels.visible ? 'ON' : 'OFF'}`;
+      toggleLabelsBtn.classList.toggle('active', constellationLabels.visible);
+    });
+
+    const toggleMilkyWayBtn = document.getElementById('toggleMilkyWayBtn');
+    toggleMilkyWayBtn.addEventListener('click', () => {
+      milkyWayMesh.visible = !milkyWayMesh.visible;
+      toggleMilkyWayBtn.textContent = `Milky Way: ${milkyWayMesh.visible ? 'ON' : 'OFF'}`;
+      toggleMilkyWayBtn.classList.toggle('active', milkyWayMesh.visible);
+    });
+
+
+
+// 3333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333
+
+    // 3D. Stationary Dome Media / Webpage Window (CSS3DRenderer)
+    const cssRenderer = new CSS3DRenderer();
+    cssRenderer.setSize(window.innerWidth, window.innerHeight);
+    cssRenderer.domElement.id = 'css3d-container';
+    document.body.appendChild(cssRenderer.domElement);
+
+    const screenWrapper = document.createElement('div');
+    screenWrapper.className = 'dome-screen-frame';
+// 1. Ensure the iframe has explicit autoplay & fullscreen permissions
+    screenWrapper.innerHTML = `
+      <div class="dome-screen-header">
+        <span id="screenTitle">MEMORY WHEEL // TRANSMISSION</span>
+        <span>DOME PROJECTION LINK</span>
+      </div>
+      <iframe id="domeIframe" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>
+    `;
+
+    const domeScreenObj = new CSS3DObject(screenWrapper);
+    // Pulled inward to z = -11.2 so a 3x larger screen fits cleanly inside the 18m dome curve
+    domeScreenObj.position.set(0, WALL_HEIGHT + 7.6, -(DOME_RADIUS - 6.8));
+    // Tilted slightly more downward (28°) to match the steeper overhead angle
+    domeScreenObj.rotation.x = THREE.MathUtils.degToRad(28);
+    // 3x larger than the original 0.011 scale (0.033 -> ~37m virtual width / ~25m apparent width)
+    domeScreenObj.scale.setScalar(0.022);
+    domeScreenObj.visible = false;
+    scene.add(domeScreenObj);
+
+
+    const domeIframe = screenWrapper.querySelector('#domeIframe');
+    const screenTitle = screenWrapper.querySelector('#screenTitle');
+    const screenBtns = {
+      off: document.getElementById('screenOffBtn'),
+      web: document.getElementById('screenWebBtn'),
+      vid: document.getElementById('screenVidBtn')
+    };
+
+
+    // 3E. Ambient Soundtrack Loop
+    // =========================================================================
+    // DIAL-IN AUDIO SETTINGS
+    // =========================================================================
+    const AMBIENT_TRACK_URL  = 'ambient-loop.ogg'; // Use .ogg or .webm (for Opus) or .m4a (for AAC)
+    const AUTO_START_AMBIENT = true;               // Set to true to start automatically, false to start OFF
+    // =========================================================================
+
+    const ambientAudio = new Audio(AMBIENT_TRACK_URL);
+    ambientAudio.loop = true;
+    ambientAudio.preload = 'auto';
+    ambientAudio.volume = 0.75; // Master level (0.0 to 1.0)
+
+    const toggleAudioBtn = document.getElementById('toggleAudioBtn');
+    const ambientVolSlider = document.getElementById('ambientVolSlider');
+    let isAudioPlaying = false;
+
+    function setAmbientPlaying(play) {
+      if (play) {
+        ambientAudio.play().then(() => {
+          isAudioPlaying = true;
+          toggleAudioBtn.textContent = 'Ambient: ON';
+          toggleAudioBtn.classList.add('active');
+        }).catch((err) => {
+          // Modern browsers block unmuted audio until the user clicks/interacts once with the page
+          console.warn('Autoplay waiting for first click:', err);
+        });
+      } else {
+        ambientAudio.pause();
+        isAudioPlaying = false;
+        toggleAudioBtn.textContent = 'Ambient: OFF';
+        toggleAudioBtn.classList.remove('active');
+      }
+    }
+
+    ambientVolSlider.addEventListener('input', (e) => {
+      const level = Number(e.target.value) / 100;
+      ambientAudio.volume = level;
+      if (level > 0 && !isAudioPlaying) {
+        setAmbientPlaying(true);
+      } else if (level === 0 && isAudioPlaying) {
+        setAmbientPlaying(false);
+      }
+    });
+
+    toggleAudioBtn.addEventListener('click', () => {
+      setAmbientPlaying(!isAudioPlaying);
+    });
+
+    // Handle initial auto-start (with automatic fallback on first user interaction if browser blocks autoplay)
+    if (AUTO_START_AMBIENT) {
+      setAmbientPlaying(true);
+      const unlockAudio = () => {
+        if (!isAudioPlaying && AUTO_START_AMBIENT) setAmbientPlaying(true);
+        window.removeEventListener('pointerdown', unlockAudio);
+        window.removeEventListener('keydown', unlockAudio);
+      };
+      window.addEventListener('pointerdown', unlockAudio, { once: true });
+      window.addEventListener('keydown', unlockAudio, { once: true });
+    }
+
+
+
+        // 2. Use standard https://youtube.com with autoplay=1 
+    const SCREEN_MODES = {
+      off: { url: '', title: '' },
+      web: { url: 'https://maxmace.github.io/music/', title: 'MEMORY WHEEL // OFFICIAL ARCHIVE' },
+      vid: { url: 'https://www.youtube.com/embed/rASqZsgn2Zs?autoplay=1&mute=0&rel=0', title: 'MEMORY WHEEL 2026 SHOWREEL // ORION ANTHEM' }
+    };
+
+
+
+
+    function setScreenMode(mode) {
+      Object.entries(screenBtns).forEach(([key, btn]) => {
+        btn.classList.toggle('active', key === mode);
+      });
+
+      if (mode === 'off') {
+        domeScreenObj.visible = false;
+        domeIframe.src = 'about:blank'; // Stops YouTube audio immediately when closed
+      } else {
+        if (mode === 'vid' && isAudioPlaying) setAmbientPlaying(false);
+        screenTitle.textContent = SCREEN_MODES[mode].title;
+        if (domeIframe.src !== SCREEN_MODES[mode].url) {
+          domeIframe.src = SCREEN_MODES[mode].url;
+        }
+        domeScreenObj.visible = true;
+      }
+    }
+
+    screenBtns.off.addEventListener('click', () => setScreenMode('off'));
+    screenBtns.web.addEventListener('click', () => setScreenMode('web'));
+    screenBtns.vid.addEventListener('click', () => setScreenMode('vid'));
+
+// 4. Central Star Projector (Zeiss-style Dumbbell with Full-Clearance Gimbal Fork)
+    // 4. Central Star Projector (Compact Pedestal + Slim Rocker Pivot)
+    const PIVOT_Y = 3.2; // High enough for bottom globe to clear the pedestal
+    const projectorGroup = new THREE.Group();
+    projectorGroup.position.set(0, PIVOT_Y, 0);
+    scene.add(projectorGroup);
+
+    const baseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.7, roughness: 0.3 });
+    const metalMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.2 });
+    const lensMat = new THREE.MeshStandardMaterial({
+      color: 0x1e3a8a,          // Dark blue glass base
+      emissive: 0x60a5fa,       // Soft sky-blue inner glow
+      emissiveIntensity: 0.35,  // Adjust this value (0.1 = very dim, 0.5 = medium, 1.0 = bright)
+      roughness: 0.15,          // Glossy glass reflection
+      metalness: 0.1
+    });
+
+
+    // 1. Original-Proportion Pedestal Base (sits on y = 0 floor, top at y = 1.45)
+    const pedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.5, 1.0, 1.45, 24),
+      baseMat
+    );
+    pedestal.position.y = -PIVOT_Y + 0.725;
+    projectorGroup.add(pedestal);
+
+    // 2. Slender Support Mast & Minimal Side Rocker Pivot (Aligned on Z = 0)
+    // Vertical mast rises from pedestal top (y = 1.45) to pivot height (y = 3.2)
+    const mast = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.11, 0.16, 1.85, 16),
+      baseMat
+    );
+    mast.position.set(-0.24, -0.875, 0); // Centered on Z = 0
+    projectorGroup.add(mast);
+
+    // Horizontal rocker pin bridging directly from mast (x = -0.24) into dumbbell axle (x = 0.06)
+    const rockerPin = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.08, 0.32, 16),
+      metalMat
+    );
+    rockerPin.rotation.z = Math.PI / 2;
+    rockerPin.position.set(-0.09, 0, 0); // Spans from x = -0.25 to x = +0.07
+    projectorGroup.add(rockerPin);
+
+    // 3. Rocker Frame + Spinning Dumbbell (Centered on Z = 0, attached to rockerPin)
+    const rockerPivot = new THREE.Group();
+    rockerPivot.position.set(0.06, 0, 0); // Intersects the right end of rockerPin
+    projectorGroup.add(rockerPivot);
+
+
+    const starballRig = new THREE.Group();
+    rockerPivot.add(starballRig);
+
+    // Slim central axle (trimmed on the bottom so it stays inside the 33%-smaller lower globe)
+    const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 2.0, 16), metalMat);
+    axle.position.y = 0.1;
+    starballRig.add(axle);
+
+       // Two star-projection globes (lower globe: 6 equatorial + 4 lower-hemisphere lenses; upper globe: 20 lenses)
+    const globes = [
+      { offsetY: -1.1, scale: 0.67, isLower: true  },
+      { offsetY:  1.1, scale: 1.0,  isLower: false }
+    ];
+
+    const lensGeo = new THREE.CylinderGeometry(0.095, 0.115, 0.22, 12);
+
+    globes.forEach(({ offsetY, scale, isLower }) => {
+      const globeGroup = new THREE.Group();
+      globeGroup.position.y = offsetY;
+      globeGroup.scale.setScalar(scale);
+      starballRig.add(globeGroup);
+
+      const sphere = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 2), metalMat);
+      globeGroup.add(sphere);
+
+      // Helper to mount a lens pointing outward along any normalized direction vector
+      const addLens = (dir) => {
+        const lens = new THREE.Mesh(lensGeo, lensMat);
+        lens.position.copy(dir).multiplyScalar(0.58);
+        lens.lookAt(dir.clone().multiplyScalar(2));
+        lens.rotateX(Math.PI / 2);
+        globeGroup.add(lens);
+      };
+
+      if (isLower) {
+        // 1. Equatorial ring of 6 lenses
+        for (let j = 0; j < 6; j++) {
+          const angle = (j / 6) * Math.PI * 2;
+          addLens(new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle)).normalize());
+        }
+
+        // 2. Lower-hemisphere ring of 4 lenses (away from the top central axle)
+        const lowerY = -0.62; // ~38 degrees below equator
+        const lowerR = Math.sqrt(1 - lowerY * lowerY);
+        for (let j = 0; j < 4; j++) {
+          const angle = (j / 4) * Math.PI * 2 + Math.PI / 4; // Staggered 45° for visual balance
+          addLens(new THREE.Vector3(Math.cos(angle) * lowerR, lowerY, Math.sin(angle) * lowerR).normalize());
+        }
+      } else {
+        // 3D Fibonacci spherical distribution of 20 lenses across the upper globe
+        const lensCount = 20;
+        const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+        for (let j = 0; j < lensCount; j++) {
+          const y = 0.92 - (j / (lensCount - 1)) * 1.47;
+          const radiusAtY = Math.sqrt(Math.max(0, 1 - y * y));
+          const theta = goldenAngle * j;
+
+          addLens(new THREE.Vector3(
+            Math.cos(theta) * radiusAtY,
+            y,
+            Math.sin(theta) * radiusAtY
+          ).normalize());
+        }
+      }
+    });
+
+// --------------------------------------------------------------------------------------------
+    // 5. Concentric Tiered Platforms, Reclined Seating & Aisle Stairs
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x252262, roughness: 0.65 });
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.5 });
+    const riserMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
+    const stepEdgeMat = new THREE.MeshBasicMaterial({ color: 0x1d4ed8 });
+
+    // =========================================================================
+    // DIAL-IN TUNING CONTROLS
+    // =========================================================================
+    const AISLE_WIDTH = 3.70; // Total walkway width in meters
+    const SEAT_SCALE  = 1.60; // Chair size multiplier
+    // =========================================================================
+
+    const AISLE_HALF_WIDTH = AISLE_WIDTH * 0.5;
+    const CHAIR_OUTER_WIDTH = 0.76 * SEAT_SCALE;
+
+    const rows = [
+      { radius: 5.5,  innerEdge: 0,    outerEdge: 7.0,  elevation: 0,               seatsPerSection: 6  },
+      { radius: 8.5,  innerEdge: 7.0,  outerEdge: 10.0, elevation: STEP_HEIGHT * 1, seatsPerSection: 10 },
+      { radius: 11.5, innerEdge: 10.0, outerEdge: 13.0, elevation: STEP_HEIGHT * 2, seatsPerSection: 13 },
+      { radius: 14.5, innerEdge: 13.0, outerEdge: DOME_RADIUS, elevation: STEP_HEIGHT * 3, seatsPerSection: 16 }
+    ];
+
+    // Build stepped stadium profile (x = radius, y = elevation) and revolve 360°
+    const stadiumPoints = [
+      new THREE.Vector2(0, 0),
+      new THREE.Vector2(7.0, 0),
+      new THREE.Vector2(7.0, STEP_HEIGHT * 1),
+      new THREE.Vector2(10.0, STEP_HEIGHT * 1),
+      new THREE.Vector2(10.0, STEP_HEIGHT * 2),
+      new THREE.Vector2(13.0, STEP_HEIGHT * 2),
+      new THREE.Vector2(13.0, STEP_HEIGHT * 3),
+      new THREE.Vector2(DOME_RADIUS, STEP_HEIGHT * 3)
+    ];
+    const stadiumFloor = new THREE.Mesh(new THREE.LatheGeometry(stadiumPoints, 64), riserMat);
+    scene.add(stadiumFloor);
+
+    // 3 evenly spaced aisles (120° apart: 90°, 210°, 330°)
+    const aisleAngles = [
+      Math.PI / 2,
+      (7 * Math.PI) / 6,
+      (11 * Math.PI) / 6
+    ];
+
+    // Build intermediate stair treads and glowing edge lights at each tier transition
+    const treadMat = new THREE.MeshStandardMaterial({ color: 0x0b101d, roughness: 0.75, metalness: 0.2 });
+    const stepGlowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 }); // Bright sky-blue safety LEDs
+
+    aisleAngles.forEach((aisleAngle) => {
+      const aisleGroup = new THREE.Group();
+      // Rotate group so +Z points radially outward along the center of the aisle
+      aisleGroup.rotation.y = -aisleAngle + Math.PI / 2;
+      scene.add(aisleGroup);
+
+      rows.forEach((tier) => {
+        if (tier.elevation === 0) return; // Skip ground floor
+
+        // Split the 0.35m tier rise into two comfortable 0.175m steps at each tier lip
+        const subSteps = 2;
+        const stepRise = STEP_HEIGHT / subSteps; // 0.175m per step
+        const stepDepth = 0.42;                  // 42cm tread depth
+        const stairWidth = AISLE_WIDTH - 0.16;   // Leaves a clean 8cm border on each side
+
+        for (let st = 0; st < subSteps; st++) {
+          const currentHeight = (tier.elevation - STEP_HEIGHT) + (st + 1) * stepRise;
+          // Project outward from the tier's inner riser lip so the steps bridge up cleanly
+          const zCenter = tier.innerEdge - ((subSteps - 1 - st) * stepDepth) + (stepDepth * 0.5) - 0.15;
+
+          // Stair tread block
+          const tread = new THREE.Mesh(
+            new THREE.BoxGeometry(stairWidth, currentHeight, stepDepth),
+            treadMat
+          );
+          tread.position.set(0, currentHeight * 0.5, zCenter);
+          aisleGroup.add(tread);
+
+          // Full-width glowing LED strip recessed along the front nosing of each tread
+          const ledStrip = new THREE.Mesh(
+            new THREE.BoxGeometry(stairWidth - 0.08, 0.022, 0.035),
+            stepGlowMat
+          );
+          ledStrip.position.set(0, currentHeight + 0.005, zCenter - stepDepth * 0.5 + 0.02);
+          aisleGroup.add(ledStrip);
+
+          // Side marker pucks on the left and right edges of the step
+          [-1, 1].forEach((side) => {
+            const puck = new THREE.Mesh(
+              new THREE.CylinderGeometry(0.035, 0.035, 0.015, 12),
+              stepGlowMat
+            );
+            puck.position.set(
+              side * (stairWidth * 0.5 - 0.12),
+              currentHeight + 0.008,
+              zCenter
+            );
+            aisleGroup.add(puck);
+          });
+        }
+      });
+    });
+
+    // Place reclined seats in each of the 3 curved sections
+    rows.forEach((tier, tierIndex) => {
+      // Glowing LED safety trim ring along the inner lip of each elevated step
+      if (tier.elevation > 0) {
+        const trimGeo = new THREE.TorusGeometry(tier.innerEdge + 0.03, 0.025, 8, 96);
+        const trimMesh = new THREE.Mesh(trimGeo, stepEdgeMat);
+        trimMesh.rotation.x = Math.PI / 2;
+        trimMesh.position.y = tier.elevation + 0.01;
+        scene.add(trimMesh);
+      }
+
+      const aisleHalfAngle = AISLE_HALF_WIDTH / tier.radius;
+      const sectorSpan = (Math.PI * 2) / aisleAngles.length;
+      const seatsInSection = tier.seatsPerSection;
+
+      const chairHalfAngle = (CHAIR_OUTER_WIDTH * 0.5) / tier.radius;
+      const minCenterAngle = aisleHalfAngle + chairHalfAngle;
+      const maxCenterAngle = sectorSpan - aisleHalfAngle - chairHalfAngle;
+      const centerSpan = maxCenterAngle - minCenterAngle;
+      const baseStep = seatsInSection > 1 ? centerSpan / (seatsInSection - 1) : 0;
+
+      // Alternate a slight half-step stagger on odd tiers for between-armrest sightlines
+      const staggerAngle = (tierIndex % 2 === 1) ? baseStep * 0.5 : 0;
+      const effectiveSpan = centerSpan - staggerAngle;
+      const angleStep = seatsInSection > 1 ? effectiveSpan / (seatsInSection - 1) : 0;
+
+      for (let s = 0; s < aisleAngles.length; s++) {
+        const firstChairAngle = aisleAngles[s] + minCenterAngle + (staggerAngle * 0.5);
+
+        for (let i = 0; i < seatsInSection; i++) {
+          const angle = firstChairAngle + i * angleStep;
+
+          const chair = new THREE.Group();
+
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.32, 8), frameMat);
+          post.position.y = 0.16;
+
+          const seatCushion = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.14, 0.58), seatMat);
+          seatCushion.position.set(0, 0.34, 0.04);
+          seatCushion.rotation.x = -0.14;
+
+          const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.95, 0.14), seatMat);
+          backrest.position.set(0, 0.72, -0.34);
+          backrest.rotation.x = -0.42;
+
+          const armGeo = new THREE.BoxGeometry(0.08, 0.08, 0.52);
+          const leftArm = new THREE.Mesh(armGeo, frameMat);
+          leftArm.position.set(-0.34, 0.52, 0.02);
+          const rightArm = new THREE.Mesh(armGeo, frameMat);
+          rightArm.position.set(0.34, 0.52, 0.02);
+
+          chair.add(post, seatCushion, backrest, leftArm, rightArm);
+          chair.scale.setScalar(SEAT_SCALE);
+
+          chair.position.set(
+            Math.cos(angle) * tier.radius,
+            tier.elevation,
+            Math.sin(angle) * tier.radius
+          );
+          chair.lookAt(0, tier.elevation, 0);
+          scene.add(chair);
+        }
+      }
+    });
+
+// --------------------------------------------------------------------------------------------
+
+    // 6. Lighting
+    scene.add(new THREE.AmbientLight(0x334155, 3.0));
+
+    const hemiLight = new THREE.HemisphereLight(0x60a5fa, 0x1e293b, 1.5);
+    scene.add(hemiLight);
+
+    const coveLight = new THREE.PointLight(0x2563eb, 35, 35);
+    coveLight.position.set(0, WALL_HEIGHT + 0.5, 0);
+    scene.add(coveLight);
+
+    const projectorLight = new THREE.PointLight(0x60a5fa, 15, 20);
+    projectorLight.position.set(0, 2.5, 0);
+    scene.add(projectorLight);
+
+    // 7. Resize & Animation Loop
+    window.addEventListener('resize', () => {
+      cssRenderer.setSize(window.innerWidth, window.innerHeight);
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const elapsed = clock.getElapsedTime();
+
+      // Change 0.4 to 0.08 for a slow, majestic ~78-second full cycle
+      const swing = (Math.sin(elapsed * 0.08) + 1) * 0.5;
+      rockerPivot.rotation.x = -THREE.MathUtils.lerp(
+        THREE.MathUtils.degToRad(10),
+        THREE.MathUtils.degToRad(50),
+        swing
+      );
+
+    
+      // Polar spin of the dumbbell & entire projected sky (stars, Milky Way, constellations)
+      starballRig.rotation.y = elapsed * 0.15;
+      skyGroup.rotation.y = elapsed * 0.03;
+
+
+      controls.update();
+      clampCameraPosition();
+      renderer.render(scene, camera);
+      cssRenderer.render(scene, camera);
+    }
+
+
+    animate();
+  </script>
+</body>
+</html>
+
+
+// 1. a way to add a scripted "flightpath" to the camera for use as a web landing page, conducting the viewer to 5 or 6 visual vantagepoints, e.g. a "tour" of the planetarium, with sound effects and different audio playing at different points of the tour, or timed to pre-recorded audio events.
+
+// 2. different items visible on the dome iself. Constellation overlays & planets (connecting star coordinates with glowing lines or adding orbiting planets)A procedural Milky Way band or subtle horizon city skyline silhouette around the cove ring. Or possibly viewing youtube video or web pages in readable sections of the dome.
+
+// 3. a HUD or controls for navigating to different points of interest and changing views in the dome.
+
+
+// 3 "control stations" in the center ring around the projector. A "MW"console with controls that show info about the location, a "astrogation" dome console with controls to let you change the dome, and a SQ-80 synthesizer console with an interface that allows you to modify the sound.
