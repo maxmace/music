@@ -12,14 +12,15 @@ category: Seventies
 
 {% include youtube.html id="CGIqxMUSU6Y" title="An ancient carol in the style of Blade Runner" %}
 
-### 1. The cosmic concept
-This year we "Deckard" the Halls.  
+### This year we "Deckard" the Halls.  
 
 Presenting an electronic fantasia upon the theme of Coventry Carol, one of the oldest surviving English carols. 
 
 Electronic tonalities designed in the mode of Vangelis' groundbreaking score for Blade Runner.  
 
 No talking on this one, so feel free to loop it for Yuletide ambience.
+
+### Voight-Kampff Details:
 
 Yamaha CS-80 recreated with Ensoniq SQ-80. 
 
