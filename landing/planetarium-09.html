@@ -134,20 +134,20 @@
     <span class="hud-info">Drag to look • Scroll to zoom</span>
     <button id="toggleLinesBtn" class="hud-btn active">Lines: ON</button>
     <button id="toggleLabelsBtn" class="hud-btn active">Names: ON</button>
-    <button id="toggleMilkyWayBtn" class="hud-btn active">Milky Way: ON</button>
-    <div class="hud-divider"></div>
-    <span class="hud-label">Screen:</span>
-    <button id="screenOffBtn" class="hud-btn active">Off</button>
-    <button id="screenWebBtn" class="hud-btn">Webpage</button>
-    <button id="screenVidBtn" class="hud-btn">Video</button>
+    <button id="toggleMilkyWayBtn" class="hud-btn active">Galaxy: ON</button>
     <div class="hud-divider"></div>
     <div class="hud-volume-wrap">
-      <button id="toggleAudioBtn" class="hud-btn">Ambient: OFF</button>
-      <input id="ambientVolSlider" type="range" min="0" max="100" value="75" title="Ambient Volume" />
+      <button id="toggleAudioBtn" class="hud-btn">Sound: OFF</button>
+      <input id="ambientVolSlider" type="range" min="0" max="100" value="75" title="Sound Volume" />
+    </div>
+    <div class="hud-divider"></div>
+    <div class="hud-screen-group">
+      <span class="hud-label">Screen:</span>
+      <button id="screenOffBtn" class="hud-btn active">Off</button>
+      <button id="screenWebBtn" class="hud-btn">Site</button>
+      <button id="screenVidBtn" class="hud-btn">Video</button>
     </div>
   </div>
-
-
 
   <script type="module">
     import * as THREE from 'three';
@@ -700,7 +700,7 @@
       if (play) {
         ambientAudio.play().then(() => {
           isAudioPlaying = true;
-          toggleAudioBtn.textContent = 'Ambient: ON';
+          toggleAudioBtn.textContent = 'Sound: ON';
           toggleAudioBtn.classList.add('active');
         }).catch((err) => {
           // Modern browsers block unmuted audio until the user clicks/interacts once with the page
@@ -709,7 +709,7 @@
       } else {
         ambientAudio.pause();
         isAudioPlaying = false;
-        toggleAudioBtn.textContent = 'Ambient: OFF';
+        toggleAudioBtn.textContent = 'Sound: OFF';
         toggleAudioBtn.classList.remove('active');
       }
     }
